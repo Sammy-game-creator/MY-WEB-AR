@@ -14,9 +14,30 @@
     <div id="ui-overlay">
       <div class="hud">
         <h1>WebAR Starter</h1>
-        <p id="status">Ready to start AR session</p>
+        <div class="mode-switch" role="group" aria-label="Tracking mode">
+          <button
+            id="mode-hand-btn"
+            class="mode-btn is-active"
+            type="button"
+            data-mode="hand"
+            aria-pressed="true"
+          >
+            Palm Tracking
+          </button>
+          <button
+            id="mode-image-btn"
+            class="mode-btn"
+            type="button"
+            data-mode="image"
+            aria-pressed="false"
+          >
+            Image Target
+          </button>
+        </div>
+        <p id="status">Ready to start Palm Tracking</p>
         <div class="controls">
           <button id="start-btn" type="button">Start AR</button>
+          <button id="flip-btn" type="button" hidden>Flip Camera</button>
           <button id="stop-btn" type="button" hidden>Stop AR</button>
         </div>
       </div>

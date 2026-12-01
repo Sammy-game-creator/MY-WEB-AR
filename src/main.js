@@ -1,51 +1,45 @@
 import './style.css';
-import * as THREE from 'three';
-import { MindARThree } from 'mind-ar/dist/mindar-image-three.prod.js';
+import { startHandTracking } from './hand-tracker.js';
+import { startImageTracking } from './image-tracker.js';
 
 const container = document.querySelector('#ar-container');
 const statusEl = document.querySelector('#status');
 const startBtn = document.querySelector('#start-btn');
+const flipBtn = document.querySelector('#flip-btn');
 const stopBtn = document.querySelector('#stop-btn');
+const modeButtons = document.querySelectorAll('.mode-btn');
 
 const TARGET_SRC = '/targets/targets.mind';
 
-let mindarThree = null;
-let cube = null;
+let currentMode = 'hand';
+let activeSession = null;
+let isBusy = false;
 
 function setStatus(message) {
   statusEl.textContent = message;
 }
 
-function createSceneContent(anchorGroup, scene) {
-  const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
-  const directionalLight = new THREE.DirectionalLight(0xffffff, 1.2);
-  directionalLight.position.set(1, 2, 1.5);
-  scene.add(ambientLight, directionalLight);
-
-  const geometry = new THREE.BoxGeometry(0.5, 0.5, 0.5);
-  const material = new THREE.MeshStandardMaterial({
-    color: 0x4f7cff,
-    metalness: 0.25,
-    roughness: 0.35,
-  });
-  cube = new THREE.Mesh(geometry, material);
-  cube.position.set(0, 0, 0.25);
-
-  anchorGroup.add(cube);
+function getReadyMessage(mode) {
+  return mode === 'hand'
+    ? 'Ready to start Palm Tracking'
+    : 'Ready to start Image Target tracking';
 }
 
-async function verifyTargetFile(url) {
-  const response = await fetch(url);
-  const contentType = response.headers.get('content-type') || '';
-  if (!response.ok || contentType.includes('text/html')) {
-    throw new Error(
-      `Missing "${url}". Compile an image target to public/targets/targets.mind first.`
-    );
-  }
-  const buffer = await response.arrayBuffer();
-  if (buffer.byteLength === 0) {
-    throw new Error(`Target file "${url}" is empty.`);
-  }
+function updateModeButtons() {
+  modeButtons.forEach((btn) => {
+    const isActive = btn.dataset.mode === currentMode;
+    btn.classList.toggle('is-active', isActive);
+    btn.setAttribute('aria-pressed', String(isActive));
+  });
+}
+
+function setControlsDisabled(disabled) {
+  startBtn.disabled = disabled;
+  flipBtn.disabled = disabled;
+  stopBtn.disabled = disabled;
+  modeButtons.forEach((btn) => {
+    btn.disabled = disabled;
+  });
 }
 
 async function diagnoseCameraFailure() {
@@ -72,83 +66,95 @@ async function diagnoseCameraFailure() {
   return 'Could not connect to camera. Check browser camera permissions or close other apps using the webcam.';
 }
 
-function cleanupMindAR() {
-  if (mindarThree) {
-    try {
-      mindarThree.renderer?.setAnimationLoop(null);
-      if (mindarThree.controller && mindarThree.video?.srcObject) {
-        mindarThree.stop();
-      } else if (mindarThree.video?.srcObject) {
-        mindarThree.video.srcObject.getTracks().forEach((track) => track.stop());
-      }
-    } catch {
-      // Ignore cleanup errors if initialization failed partway.
-    }
-    mindarThree = null;
-  }
-  cube = null;
-  container.replaceChildren();
-  document.querySelectorAll('.mindar-ui-overlay').forEach((el) => el.remove());
-}
-
 async function startAR() {
-  startBtn.disabled = true;
-  setStatus('Checking target file and camera...');
+  if (isBusy) return;
+  isBusy = true;
+  setControlsDisabled(true);
 
   try {
-    await verifyTargetFile(TARGET_SRC);
-
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error(
         'Camera API unavailable in this browser/context. Open this HTTPS page (or localhost) in Chrome, Safari, or Edge.'
       );
     }
 
-    mindarThree = new MindARThree({
-      container,
-      imageTargetSrc: TARGET_SRC,
-    });
+    if (activeSession) {
+      activeSession.stop();
+      activeSession = null;
+    }
 
-    const { renderer, scene, camera } = mindarThree;
-    const anchor = mindarThree.addAnchor(0);
-
-    anchor.onTargetFound = () => setStatus('Target found — tracking active');
-    anchor.onTargetLost = () => setStatus('Point camera at your image target');
-
-    createSceneContent(anchor.group, scene);
-
-    await mindarThree.start();
+    activeSession =
+      currentMode === 'hand'
+        ? await startHandTracking({ container, onStatus: setStatus })
+        : await startImageTracking({
+            container,
+            targetSrc: TARGET_SRC,
+            onStatus: setStatus,
+          });
 
     startBtn.hidden = true;
+    flipBtn.hidden = false;
     stopBtn.hidden = false;
-    setStatus('Point camera at your image target');
-
-    const clock = new THREE.Clock();
-    renderer.setAnimationLoop(() => {
-      const delta = clock.getDelta();
-      if (cube) {
-        cube.rotation.x += delta * 0.8;
-        cube.rotation.y += delta * 1.1;
-      }
-      renderer.render(scene, camera);
-    });
   } catch (error) {
-    console.error('Failed to start MindAR:', error);
-    cleanupMindAR();
+    console.error('Failed to start AR:', error);
+    activeSession = null;
     const message = error?.message || (await diagnoseCameraFailure());
     setStatus(message);
-    startBtn.disabled = false;
+    startBtn.hidden = false;
+    flipBtn.hidden = true;
+    stopBtn.hidden = true;
+  } finally {
+    isBusy = false;
+    setControlsDisabled(false);
   }
 }
 
 function stopAR() {
-  cleanupMindAR();
+  if (activeSession) {
+    activeSession.stop();
+    activeSession = null;
+  }
 
+  flipBtn.hidden = true;
   stopBtn.hidden = true;
   startBtn.hidden = false;
-  startBtn.disabled = false;
   setStatus('AR session stopped');
 }
 
+async function switchMode(nextMode) {
+  if (isBusy || nextMode === currentMode) return;
+  currentMode = nextMode;
+  updateModeButtons();
+
+  if (activeSession) {
+    stopAR();
+    await startAR();
+  } else {
+    setStatus(getReadyMessage(currentMode));
+  }
+}
+
+async function flipCamera() {
+  if (!activeSession || isBusy) return;
+  isBusy = true;
+  setControlsDisabled(true);
+  try {
+    await activeSession.switchCamera();
+  } catch (error) {
+    console.error('Failed to switch camera:', error);
+    setStatus(error?.message || 'Could not switch camera');
+  } finally {
+    isBusy = false;
+    setControlsDisabled(false);
+  }
+}
+
+modeButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    switchMode(btn.dataset.mode);
+  });
+});
+
 startBtn.addEventListener('click', startAR);
+flipBtn.addEventListener('click', flipCamera);
 stopBtn.addEventListener('click', stopAR);
