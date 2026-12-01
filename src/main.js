@@ -50,14 +50,14 @@ async function verifyTargetFile(url) {
 
 async function diagnoseCameraFailure() {
   if (!navigator.mediaDevices?.getUserMedia) {
-    return 'Camera API unavailable. Open http://localhost:5173/ in Chrome/Edge (or HTTPS on mobile).';
+    return 'Camera API unavailable. Open this HTTPS page (or localhost) in Chrome, Safari, or Edge.';
   }
 
   try {
     if (navigator.permissions?.query) {
       const perm = await navigator.permissions.query({ name: 'camera' });
       if (perm.state === 'denied') {
-        return 'Camera permission is denied. Allow camera access in your browser site settings (or open http://localhost:5173/ in Chrome/Edge).';
+        return 'Camera permission is denied. Allow camera access in your browser site settings and reload.';
       }
     }
     const devices = await navigator.mediaDevices.enumerateDevices();
@@ -69,7 +69,7 @@ async function diagnoseCameraFailure() {
     // Fall through to generic camera failure message.
   }
 
-  return 'Could not connect to camera. Check camera permissions, close other apps using the webcam, or open http://localhost:5173/ in Chrome/Edge.';
+  return 'Could not connect to camera. Check browser camera permissions or close other apps using the webcam.';
 }
 
 function cleanupMindAR() {
@@ -100,7 +100,7 @@ async function startAR() {
 
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error(
-        'Camera API unavailable in this browser/context. Open http://localhost:5173/ in Chrome/Edge (or HTTPS on mobile).'
+        'Camera API unavailable in this browser/context. Open this HTTPS page (or localhost) in Chrome, Safari, or Edge.'
       );
     }
 
